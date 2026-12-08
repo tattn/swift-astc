@@ -1,0 +1,7 @@
+module CASTC {
+    header "castc.h"
+    // The prebuilt static library brings no linker flags of its own.
+    link "c++"
+    link "m"
+    export *
+}

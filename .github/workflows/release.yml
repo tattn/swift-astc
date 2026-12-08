@@ -1,0 +1,84 @@
+name: Release
+
+# Run from the Actions tab on the default branch. It builds and tests the native library, points Package.swift at it,
+# and publishes a GitHub release with the library attached. The version's tag comes into being only when the release
+# is published, after everything else has succeeded, so a failed run leaves no tag behind and can be run again.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, such as 0.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  NDK_VERSION: 30.0.16248370
+
+jobs:
+  release:
+    name: Release ${{ inputs.version }}
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: macos-26
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Refuse a version that cannot be released
+        run: |
+          # SwiftPM ignores tags that are not semantic versions.
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$VERSION is not a version such as 0.1.0."
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" > /dev/null; then
+            echo "::error::$VERSION is already tagged."
+            exit 1
+          fi
+
+      - name: Install the Android NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - run: scripts/build-binaries.sh
+
+      - run: swift test
+        env:
+          SWIFT_ASTC_LOCAL_BINARIES: 1
+
+      - run: scripts/set-release.sh "$VERSION"
+
+      # The release is made from this commit, so it has to be on GitHub first. If the branch moved since the run
+      # started, the push is rejected and nothing is left behind.
+      - name: Commit the version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet; then
+            git commit --all --message "Release $VERSION"
+          fi
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
+
+      # A draft has no tag yet. Publishing it creates the tag on the commit above with the library already attached,
+      # so the version never resolves to a release without it.
+      - name: Publish the release
+        run: |
+          # A draft that a failed run left behind would otherwise stand beside the new one under the same version.
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | select(.draft and .tag_name == env.VERSION) | .id'); do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          gh release create "$VERSION" .build/binaries/*.zip --draft --target "$(git rev-parse HEAD)" \
+            --title "$VERSION" --generate-notes
+          gh release edit "$VERSION" --draft=false
