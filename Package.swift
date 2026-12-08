@@ -4,9 +4,9 @@ import PackageDescription
 
 /// The release whose prebuilt native library the package uses. The release workflow writes it.
 let release = (
-    version: "0.0.0",
-    xcframeworkChecksum: "",
-    artifactBundleChecksum: ""
+    version: "0.1.0",
+    xcframeworkChecksum: "54b0a71fc6f9a8ff88333e216e673eeabdf3ae7bf92f6517e78756463348e168",
+    artifactBundleChecksum: "bed26108154ec5cbefd1dbc826bdce534d564e17842cbe42970dc595d5fbd682"
 )
 
 /// With `SWIFT_ASTC_LOCAL_BINARIES` set, the package uses the native library that `scripts/build-binaries.sh` built
